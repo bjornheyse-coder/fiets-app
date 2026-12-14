@@ -163,7 +163,7 @@
         const taskLogs = logs.filter(l => l.task_id === task.id);
         const visibleLogs = taskLogs.filter(l => l.notes !== 'START');
         const lastLog = taskLogs[0];
-        const relevantRides = bikeRides.filter(r => new Date(r.ride_date) > sinceDate);
+        const sinceDate = lastLog ? new Date(lastLog.performed_at) : new Date(0)
 
         let weightedKm = 0;
         let totalSeconds = 0;
@@ -186,25 +186,24 @@
           : 'Nog nooit';
 
         // Bouw historiek-lijstje op
-        let historyHtml = '';
-        if (taskLogs.length > 0) {
-          const items = taskLogs.map((log, idx) => {
-            const logDate = new Date(log.performed_at);
-            const dateLabel = logDate.toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
-            // Bereken stand van de fiets op dat moment
-            const kmAtTime = bikeRides
-              .filter(r => new Date(r.ride_date) <= logDate)
-              .reduce((sum, r) => sum + Number(r.distance_km), 0)
-              .toFixed(0);
-            return `<li><span>${dateLabel}</span><span>${kmAtTime} km</span></li>`;
-          }).join('');
-          historyHtml = `
-            <details>
-              <summary>📜 Historiek (${taskLogs.length}x uitgevoerd)</summary>
-              <ul class="history-list">${items}</ul>
-            </details>
-          `;
-        }
+         let historyHtml = '';
+     if (visibleLogs.length > 0) {
+       const items = visibleLogs.map((log, idx) => {
+         const logDate = new Date(log.performed_at);
+         const dateLabel = logDate.toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
+         const kmAtTime = bikeRides
+           .filter(r => new Date(r.ride_date) <= logDate)
+           .reduce((sum, r) => sum + Number(r.distance_km), 0)
+           .toFixed(0);
+         return `<li><span>${dateLabel}</span><span>${kmAtTime} km</span></li>`;
+       }).join('');
+       historyHtml = `
+         <details>
+           <summary>📜 Historiek (${visibleLogs.length}x uitgevoerd)</summary>
+           <ul class="history-list">${items}</ul>
+         </details>
+       `;
+     }
 
         html += `
           <div class="task">
