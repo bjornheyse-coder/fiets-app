@@ -30,7 +30,6 @@
     .history-list { list-style: none; padding: 0; margin: 8px 0 0 0; font-size: 0.8rem; color: #cbd5e1; }
     .history-list li { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #334155; }
   </style>
-  <script src="https://jsdelivr.net"></script>
 </head>
 <body>
 
@@ -43,7 +42,6 @@
       </div>
     </header>
 
-    <!-- INLOGSCHERM -->
     <div id="login-box" class="card">
       <h2 style="margin-top:0;">Inloggen op jouw garage</h2>
       <input id="email" type="email" placeholder="E-mailadres">
@@ -52,7 +50,6 @@
       <p id="login-error" class="error hidden"></p>
     </div>
 
-    <!-- DASHBOARD -->
     <div id="dashboard" class="hidden">
       <div id="bikes-container"></div>
 
@@ -68,17 +65,17 @@
   </div>
 
 <script>
-  <script type="module">
-  import { createClient } from 'https://esm.sh'
+  const SUPABASE_URL = "https://" + "einrhveknujunublxvhd.supabase.co";
+  const SUPABASE_ANON_KEY = "VUL_HIER_JE_PUBLIEKE_KEY_IN";
 
-  // VUL HIER JE SUPABASE PROJECT URL EN PUBLIEKE ANON KEY IN:
-  const SUPABASE_URL = "https://einrhveknujunublxvhd.supabase.co";
-  const SUPABASE_ANON_KEY = "sb_publishable_vklmeyE9F3LKymAEfyf4RQ_0gRkL-Nt";
+  const sdkUrl = "https://" + "esm.sh/" + "@supabase/supabase-js@2";
 
+  import(sdkUrl).then(({ createClient }) => {
     window.db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  checkUser();
-  };
-  document.head.appendChild(s);
+    checkUser();
+  }).catch(err => {
+    showError("Verbindingsfout bij laden: " + err.message);
+  });
 
   function showError(msg) {
     const errEl = document.getElementById('login-error');
@@ -97,7 +94,7 @@
   }
 
   async function login() {
-    if (!window.db) return showError("Even geduld, app laadt nog...");
+    if (!window.db) return showError("Even geduld, verbinding wordt geladen...");
     const email = document.getElementById('email').value.trim();
     const password = document.getElementById('password').value;
     const { error } = await window.db.auth.signInWithPassword({ email, password });
@@ -114,16 +111,31 @@
     const btn = document.getElementById('sync-btn');
     btn.disabled = true;
     btn.textContent = "⏳ Bezig (~40s)...";
-    
-    const { data, error } = await window.db.functions.invoke('trigger-sync');
-    if (error) {
-      alert("Kon sync niet starten: " + error.message);
+
+    try {
+      const { data: { session } } = await window.db.auth.getSession();
+      const res = await fetch(SUPABASE_URL + "/functions/v1/trigger-sync", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_ANON_KEY,
+          "Authorization": "Bearer " + session.access_token
+        }
+      });
+      const result = await res.json();
+      if (!result.ok) {
+        alert("GitHub status " + result.status + (result.error ? ": " + result.error : ""));
+        btn.disabled = false;
+        btn.textContent = "🔄 Garmin Sync";
+        return;
+      }
+    } catch (err) {
+      alert("Verbindingsfout: " + err.message);
       btn.disabled = false;
       btn.textContent = "🔄 Garmin Sync";
       return;
     }
 
-    // Wacht 45 seconden tot GitHub klaar is en herlaad de cijfers automatisch
     setTimeout(async () => {
       await loadData();
       btn.disabled = false;
@@ -167,7 +179,8 @@
         const taskLogs = logs.filter(l => l.task_id === task.id);
         const visibleLogs = taskLogs.filter(l => l.notes !== 'START');
         const lastLog = taskLogs[0];
-        const sinceDate = lastLog ? new Date(lastLog.performed_at) : new Date(0)
+        const sinceDate = lastLog ? new Date(lastLog.performed_at) : new Date(0);
+        const relevantRides = bikeRides.filter(r => new Date(r.ride_date) > sinceDate);
 
         let weightedKm = 0;
         let totalSeconds = 0;
@@ -189,25 +202,24 @@
           ? new Date(lastLog.performed_at).toLocaleDateString('nl-BE', { day: 'numeric', month: 'short' }) 
           : 'Nog nooit';
 
-        // Bouw historiek-lijstje op
-         let historyHtml = '';
-     if (visibleLogs.length > 0) {
-       const items = visibleLogs.map((log, idx) => {
-         const logDate = new Date(log.performed_at);
-         const dateLabel = logDate.toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
-         const kmAtTime = bikeRides
-           .filter(r => new Date(r.ride_date) <= logDate)
-           .reduce((sum, r) => sum + Number(r.distance_km), 0)
-           .toFixed(0);
-         return `<li><span>${dateLabel}</span><span>${kmAtTime} km</span></li>`;
-       }).join('');
-       historyHtml = `
-         <details>
-           <summary>📜 Historiek (${visibleLogs.length}x uitgevoerd)</summary>
-           <ul class="history-list">${items}</ul>
-         </details>
-       `;
-     }
+        let historyHtml = '';
+        if (visibleLogs.length > 0) {
+          const items = visibleLogs.map(log => {
+            const logDate = new Date(log.performed_at);
+            const dateLabel = logDate.toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
+            const kmAtTime = bikeRides
+              .filter(r => new Date(r.ride_date) <= logDate)
+              .reduce((sum, r) => sum + Number(r.distance_km), 0)
+              .toFixed(0);
+            return `<li><span>${dateLabel}</span><span>${kmAtTime} km</span></li>`;
+          }).join('');
+          historyHtml = `
+            <details>
+              <summary>📜 Historiek (${visibleLogs.length}x uitgevoerd)</summary>
+              <ul class="history-list">${items}</ul>
+            </details>
+          `;
+        }
 
         html += `
           <div class="task">
@@ -218,47 +230,3 @@
             <div class="flex-between muted">
               <span><strong style="color:white;">${weightedKm.toFixed(1)}</strong> / ${target} km</span>
               <span>${hours} uur</span>
-            </div>
-            <div class="bar-bg">
-              <div class="bar-fill" style="width: ${pct}%; background: ${barColor};"></div>
-            </div>
-            <button onclick="markDone(${task.id}, '${task.task_name}')" class="btn-small">✓ Nu uitgevoerd (reset teller)</button>
-            ${historyHtml}
-          </div>
-        `;
-      });
-
-      html += `</div>`;
-      container.innerHTML += html;
-    });
-  }
-
-  async function markDone(taskId, taskName) {
-    if (!confirm(`Bevestig dat "${taskName}" nu is uitgevoerd?`)) return;
-    await window.db.from('maintenance_logs').insert([{ task_id: taskId }]);
-    loadData();
-  }
-
-  async function addTask() {
-    const bike_id = document.getElementById('new-bike').value;
-    const task_name = document.getElementById('new-name').value;
-    const target_km = document.getElementById('new-km').value;
-    const indoor_multiplier = document.getElementById('new-mult').value || 1.0;
-
-    if (!task_name || !target_km) return alert("Vul een naam en aantal km in.");
-
-    await window.db.from('maintenance_tasks').insert([{ bike_id, task_name, target_km, indoor_multiplier }]);
-    document.getElementById('new-name').value = '';
-    document.getElementById('new-km').value = '';
-    loadData();
-  }
-    window.login = login;
-  window.logout = logout;
-  window.triggerGarminSync = triggerGarminSync;
-  window.markDone = markDone;
-  window.addTask = addTask;
-  checkUser();
-</script>
-</script>
-</body>
-</html>
