@@ -68,11 +68,14 @@
   </div>
 
 <script>
+  <script type="module">
+  import { createClient } from 'https://esm.sh'
+
   // VUL HIER JE SUPABASE PROJECT URL EN PUBLIEKE ANON KEY IN:
   const SUPABASE_URL = "https://einrhveknujunublxvhd.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_vklmeyE9F3LKymAEfyf4RQ_0gRkL-Nt";
 
-    window.db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    window.db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   checkUser();
   };
   document.head.appendChild(s);
@@ -249,6 +252,13 @@
     document.getElementById('new-km').value = '';
     loadData();
   }
+    window.login = login;
+  window.logout = logout;
+  window.triggerGarminSync = triggerGarminSync;
+  window.markDone = markDone;
+  window.addTask = addTask;
+  checkUser();
+</script>
 </script>
 </body>
 </html>
