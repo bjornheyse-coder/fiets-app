@@ -52,9 +52,10 @@
     </div>
 
     <div id="dashboard" class="hidden">
+      <div id="waxpot-container"></div>
       <div id="bikes-container"></div>
 
-      <div class="card">
+        <div class="card">
         <h3 style="color:#34d399; margin-top:0;">+ Nieuw onderdeel of taak</h3>
         <select id="new-bike"></select>
         <input id="new-name" type="text" placeholder="Naam (bijv. Achterband, Ketting)">
@@ -145,17 +146,36 @@
     }, 45000);
   }
   async function loadData() {
-    const [bikesRes, tasksRes, logsRes, ridesRes] = await Promise.all([
+     const [bikesRes, tasksRes, logsRes, ridesRes, counterRes] = await Promise.all([
       window.db.from('bikes').select('*').order('sort_order'),
       window.db.from('maintenance_tasks').select('*').order('sort_order'),
       window.db.from('maintenance_logs').select('*').order('performed_at', { ascending: false }),
-      window.db.from('rides').select('*')
+      window.db.from('rides').select('*'),
+      window.db.from('counters').select('*').eq('id', 'waxpot').single()
     ]);
 
     const bikes = bikesRes.data || [];
     const tasks = tasksRes.data || [];
     const logs = logsRes.data || [];
     const rides = ridesRes.data || [];
+    const waxpot = counterRes.data;
+
+    // Teken het Waxtoestel-kaartje bovenaan
+    if (waxpot) {
+      const resetDate = new Date(waxpot.last_reset).toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
+      document.getElementById('waxpot-container').innerHTML =
+        '<div class="card" style="border-color: #0284c7;">' +
+          '<div class="flex-between" style="margin-bottom:0;">' +
+            '<div><strong style="font-size:1.1rem; color:#38bdf8;">🍲 ' + waxpot.name + '</strong>' +
+            '<div class="muted">Laatste reset: ' + resetDate + '</div></div>' +
+            '<div style="text-align:right;">' +
+              '<span style="font-size:1.6rem; font-weight:bold; color:white;">' + waxpot.count + 'x</span>' +
+              '<button onclick="resetWaxpot()" class="btn-small" style="margin-top:4px; padding:4px 10px;">Reset</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
 
     document.getElementById('new-bike').innerHTML = bikes.map(b => '<option value="' + b.id + '">' + b.name + '</option>').join('');
 
@@ -231,11 +251,26 @@
     });
   }
 
-  async function markDone(taskId, taskName) {
+    async function markDone(taskId, taskName) {
     if (!confirm('Bevestig dat "' + taskName + '" nu is uitgevoerd?')) return;
     await window.db.from('maintenance_logs').insert([{ task_id: taskId }]);
+
+    // Als het om ketting waxen gaat, tel +1 op bij het waxtoestel
+    if (taskName.toLowerCase().includes('wax')) {
+      const { data } = await window.db.from('counters').select('count').eq('id', 'waxpot').single();
+      if (data) {
+        await window.db.from('counters').update({ count: data.count + 1 }).eq('id', 'waxpot');
+      }
+    }
     loadData();
   }
+
+  async function resetWaxpot() {
+    if (!confirm('Teller van het waxtoestel terug op 0 zetten?')) return;
+    await window.db.from('counters').update({ count: 0, last_reset: new Date().toISOString() }).eq('id', 'waxpot');
+    loadData();
+  }
+
 
   async function addTask() {
     const bike_id = document.getElementById('new-bike').value;
