@@ -185,7 +185,7 @@
     bikes.forEach(bike => {
       const bikeTasks = tasks.filter(t => t.bike_id === bike.id);
       const bikeRides = rides.filter(r => r.bike_id === bike.id);
-      const totalKm = bikeRides.reduce((sum, r) => sum + Number(r.distance_km), 0).toFixed(0);
+      const totalKm = (Number(bike.initial_km || 0) + bikeRides.reduce((sum, r) => sum + Number(r.distance_km), 0)).toFixed(0);
 
       const card = document.createElement('div');
       card.className = 'card';
