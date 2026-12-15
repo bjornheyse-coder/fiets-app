@@ -65,7 +65,7 @@
   </div>
 
 <script>
-  const SUPABASE_URL = "https://einrhveknujunublxvhd.supabase.co";
+  const SUPABASE_URL = "https://" + "einrhveknujunublxvhd.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_vklmeyE9F3LKymAEfyf4RQ_0gRkL-Nt";
 
   const sdkUrl = "https://" + "esm.sh/" + "@supabase/supabase-js@2";
@@ -143,7 +143,6 @@
       setTimeout(() => { btn.textContent = "🔄 Garmin Sync"; }, 3000);
     }, 45000);
   }
-
   async function loadData() {
     const [bikesRes, tasksRes, logsRes, ridesRes] = await Promise.all([
       window.db.from('bikes').select('*').order('sort_order'),
@@ -157,7 +156,7 @@
     const logs = logsRes.data || [];
     const rides = ridesRes.data || [];
 
-    document.getElementById('new-bike').innerHTML = bikes.map(b => `<option value="${b.id}">${b.name}</option>`).join('');
+    document.getElementById('new-bike').innerHTML = bikes.map(b => '<option value="' + b.id + '">' + b.name + '</option>').join('');
 
     const container = document.getElementById('bikes-container');
     container.innerHTML = '';
@@ -167,13 +166,12 @@
       const bikeRides = rides.filter(r => r.bike_id === bike.id);
       const totalKm = bikeRides.reduce((sum, r) => sum + Number(r.distance_km), 0).toFixed(0);
 
-      let html = `
-        <div class="card">
-          <div class="flex-between" style="border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 14px;">
-            <strong style="font-size:1.2rem;">${bike.name}</strong>
-            <span class="muted">Totaal: ${totalKm} km</span>
-          </div>
-      `;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = '<div class="flex-between" style="border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 14px;">' +
+        '<strong style="font-size:1.2rem;">' + bike.name + '</strong>' +
+        '<span class="muted">Totaal: ' + totalKm + ' km</span>' +
+        '</div>';
 
       bikeTasks.forEach(task => {
         const taskLogs = logs.filter(l => l.task_id === task.id);
@@ -211,22 +209,46 @@
               .filter(r => new Date(r.ride_date) <= logDate)
               .reduce((sum, r) => sum + Number(r.distance_km), 0)
               .toFixed(0);
-            return `<li><span>${dateLabel}</span><span>${kmAtTime} km</span></li>`;
+            return '<li><span>' + dateLabel + '</span><span>' + kmAtTime + ' km</span></li>';
           }).join('');
-          historyHtml = `
-            <details>
-              <summary>📜 Historiek (${visibleLogs.length}x uitgevoerd)</summary>
-              <ul class="history-list">${items}</ul>
-            </details>
-          `;
+          historyHtml = '<details><summary>📜 Historiek (' + visibleLogs.length + 'x uitgevoerd)</summary><ul class="history-list">' + items + '</ul></details>';
         }
 
-        html += `
-          <div class="task">
-            <div class="flex-between">
-              <strong>${task.task_name}</strong>
-              <span class="muted">Laatst: ${lastDateStr}</span>
-            </div>
-            <div class="flex-between muted">
-              <span><strong style="color:white;">${weightedKm.toFixed(1)}</strong> / ${target} km</span>
-              <span>${hours} uur</span>
+        const taskDiv = document.createElement('div');
+        taskDiv.className = 'task';
+        taskDiv.innerHTML =
+          '<div class="flex-between"><strong>' + task.task_name + '</strong><span class="muted">Laatst: ' + lastDateStr + '</span></div>' +
+          '<div class="flex-between muted"><span><strong style="color:white;">' + weightedKm.toFixed(1) + '</strong> / ' + target + ' km</span><span>' + hours + ' uur</span></div>' +
+          '<div class="bar-bg"><div class="bar-fill" style="width: ' + pct + '%; background: ' + barColor + ';"></div></div>' +
+          '<button onclick="markDone(' + task.id + ', \'' + task.task_name.replace(/'/g, "\\'") + '\')" class="btn-small">✓ Nu uitgevoerd (reset teller)</button>' +
+          historyHtml;
+
+        card.appendChild(taskDiv);
+      });
+
+      container.appendChild(card);
+    });
+  }
+
+  async function markDone(taskId, taskName) {
+    if (!confirm('Bevestig dat "' + taskName + '" nu is uitgevoerd?')) return;
+    await window.db.from('maintenance_logs').insert([{ task_id: taskId }]);
+    loadData();
+  }
+
+  async function addTask() {
+    const bike_id = document.getElementById('new-bike').value;
+    const task_name = document.getElementById('new-name').value;
+    const target_km = document.getElementById('new-km').value;
+    const indoor_multiplier = document.getElementById('new-mult').value || 1.0;
+
+    if (!task_name || !target_km) return alert("Vul een naam en aantal km in.");
+
+    await window.db.from('maintenance_tasks').insert([{ bike_id, task_name, target_km, indoor_multiplier }]);
+    document.getElementById('new-name').value = '';
+    document.getElementById('new-km').value = '';
+    loadData();
+  }
+</script>
+</body>
+</html>
