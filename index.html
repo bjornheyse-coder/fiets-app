@@ -54,6 +54,7 @@
     <div id="dashboard" class="hidden">
       <div id="waxpot-container"></div>
       <div id="bikes-container"></div>
+      <div id="rides-container"></div>
 
         <div class="card">
         <h3 style="color:#34d399; margin-top:0;">+ Nieuw onderdeel of taak</h3>
@@ -203,11 +204,14 @@
 
         let weightedKm = 0;
         let totalSeconds = 0;
-        relevantRides.forEach(r => {
-          const mult = r.is_indoor ? Number(task.indoor_multiplier) : 1.0;
+                relevantRides.forEach(r => {
+          let mult = 1.0;
+          if (r.is_indoor) mult = Number(task.indoor_multiplier || 1.0);
+          else if (r.is_wet) mult = Number(task.wet_multiplier || 1.0);
           weightedKm += Number(r.distance_km) * mult;
           totalSeconds += Number(r.duration_seconds);
         });
+
 
         const hours = (totalSeconds / 3600).toFixed(1);
         const target = Number(task.target_km) || 300;
@@ -249,6 +253,45 @@
 
       container.appendChild(card);
     });
+        // Teken lijst van laatste 20 ritten (filter rollen-dubbels van dezelfde rit weg voor een schoon overzicht)
+    const bikeNames = {};
+    bikes.forEach(b => bikeNames[b.id] = b.name);
+
+    const sortedRides = [...rides].sort((a, b) => new Date(b.ride_date) - new Date(a.ride_date));
+    const uniqueRecent = [];
+    const seenAct = new Set();
+    for (const r of sortedRides) {
+      if (!seenAct.has(r.garmin_activity_id)) {
+        seenAct.add(r.garmin_activity_id);
+        uniqueRecent.push(r);
+      }
+      if (uniqueRecent.length >= 20) break;
+    }
+
+    let ridesHtml = '<div class="card"><h3 style="color:#34d399; margin-top:0;">📅 Laatste 20 ritten</h3><ul class="history-list">';
+    uniqueRecent.forEach(r => {
+      const dStr = new Date(r.ride_date).toLocaleDateString('nl-BE', { day: 'numeric', month: 'short' });
+      const bName = bikeNames[r.bike_id] || 'Fiets';
+      const kmStr = Number(r.distance_km).toFixed(1) + ' km';
+      let badge = '';
+      if (r.is_indoor) {
+        badge = '<span class="muted" style="padding:3px 8px;">🏠 Rollen</span>';
+      } else if (r.is_wet) {
+        badge = '<button onclick="toggleWet(\'' + r.garmin_activity_id + '\', false)" style="width:auto; padding:3px 8px; font-size:0.75rem; background:#0284c7; color:white;">🌧️ Nat</button>';
+      } else {
+        badge = '<button onclick="toggleWet(\'' + r.garmin_activity_id + '\', true)" style="width:auto; padding:3px 8px; font-size:0.75rem; background:#334155; color:#cbd5e1;">☀️ Droog</button>';
+      }
+      ridesHtml += '<li style="align-items:center; padding:6px 0;">' +
+        '<span><strong>' + dStr + '</strong> · ' + bName + ' <span class="muted">(' + kmStr + ')</span></span>' +
+        badge + '</li>';
+    });
+    ridesHtml += '</ul></div>';
+    document.getElementById('rides-container').innerHTML = ridesHtml;
+  }
+
+  async function toggleWet(garminActId, makeWet) {
+    await window.db.from('rides').update({ is_wet: makeWet }).eq('garmin_activity_id', garminActId);
+    loadData();
   }
 
     async function markDone(taskId, taskName) {
