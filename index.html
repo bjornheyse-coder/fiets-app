@@ -308,10 +308,19 @@
     document.getElementById('rides-container').innerHTML = ridesHtml;
   }
 
-  async function cycleWeather(garminActId, nextCondition) {
+    async function cycleWeather(garminActId, nextCondition) {
+    const { data } = await window.db
+      .from('rides')
+      .select('auto_weather_condition')
+      .eq('garmin_activity_id', garminActId)
+      .limit(1);
+
+    const autoCond = (data && data[0] && data[0].auto_weather_condition) ? data[0].auto_weather_condition : 'dry';
+    const isNowManual = (nextCondition !== autoCond);
+
     await window.db
       .from('rides')
-      .update({ weather_condition: nextCondition, is_weather_manual: true })
+      .update({ weather_condition: nextCondition, is_weather_manual: isNowManual })
       .eq('garmin_activity_id', garminActId);
     loadData();
   }
