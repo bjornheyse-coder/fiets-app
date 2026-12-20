@@ -30,6 +30,11 @@
     summary { cursor: pointer; color: #94a3b8; font-size: 0.8rem; user-select: none; }
     .history-list { list-style: none; padding: 0; margin: 8px 0 0 0; font-size: 0.8rem; color: #cbd5e1; }
     .history-list li { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #334155; }
+    .weather-btn { width: auto; padding: 4px 9px; font-size: 0.75rem; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; }
+    .weather-dry { background: #334155; color: #cbd5e1; }
+    .weather-wet { background: #0284c7; color: white; }
+    .weather-very-wet { background: #4338ca; color: white; }
+    .weather-manual { box-shadow: 0 0 0 1.5px #f8fafc; }
   </style>
 </head>
 <body>
@@ -56,7 +61,7 @@
       <div id="bikes-container"></div>
       <div id="rides-container"></div>
 
-        <div class="card">
+      <div class="card">
         <h3 style="color:#34d399; margin-top:0;">+ Nieuw onderdeel of taak</h3>
         <select id="new-bike"></select>
         <input id="new-name" type="text" placeholder="Naam (bijv. Achterband, Ketting)">
@@ -66,7 +71,6 @@
       </div>
     </div>
   </div>
-
 <script>
   const SUPABASE_URL = "https://" + "einrhveknujunublxvhd.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_vklmeyE9F3LKymAEfyf4RQ_0gRkL-Nt";
@@ -146,8 +150,9 @@
       setTimeout(() => { btn.textContent = "🔄 Garmin Sync"; }, 3000);
     }, 45000);
   }
+
   async function loadData() {
-     const [bikesRes, tasksRes, logsRes, ridesRes, counterRes] = await Promise.all([
+    const [bikesRes, tasksRes, logsRes, ridesRes, counterRes] = await Promise.all([
       window.db.from('bikes').select('*').order('sort_order'),
       window.db.from('maintenance_tasks').select('*').order('sort_order'),
       window.db.from('maintenance_logs').select('*').order('performed_at', { ascending: false }),
@@ -161,7 +166,6 @@
     const rides = ridesRes.data || [];
     const waxpot = counterRes.data;
 
-    // Teken het Waxtoestel-kaartje bovenaan
     if (waxpot) {
       const resetDate = new Date(waxpot.last_reset).toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
       document.getElementById('waxpot-container').innerHTML =
@@ -176,7 +180,6 @@
           '</div>' +
         '</div>';
     }
-
 
     document.getElementById('new-bike').innerHTML = bikes.map(b => '<option value="' + b.id + '">' + b.name + '</option>').join('');
 
@@ -204,15 +207,19 @@
 
         let weightedKm = 0;
         let totalSeconds = 0;
-                relevantRides.forEach(r => {
+        relevantRides.forEach(r => {
           let mult = 1.0;
-          if (r.is_indoor) mult = Number(task.indoor_multiplier || 1.0);
-          else if (r.is_wet) mult = Number(task.wet_multiplier || 1.0);
+          const cond = r.weather_condition || 'dry';
+          if (r.is_indoor) {
+            mult = Number(task.indoor_multiplier || 1.0);
+          } else if (cond === 'very_wet') {
+            mult = Number(task.very_wet_multiplier || 2.0);
+          } else if (cond === 'wet') {
+            mult = Number(task.wet_multiplier || 1.0);
+          }
           weightedKm += Number(r.distance_km) * mult;
           totalSeconds += Number(r.duration_seconds);
         });
-
-
         const hours = (totalSeconds / 3600).toFixed(1);
         const target = Number(task.target_km) || 300;
         const pct = Math.min(100, Math.round((weightedKm / target) * 100));
@@ -253,7 +260,7 @@
 
       container.appendChild(card);
     });
-        // Teken lijst van laatste 20 ritten (filter rollen-dubbels van dezelfde rit weg voor een schoon overzicht)
+
     const bikeNames = {};
     bikes.forEach(b => bikeNames[b.id] = b.name);
 
@@ -274,13 +281,25 @@
       const bName = bikeNames[r.bike_id] || 'Fiets';
       const kmStr = Number(r.distance_km).toFixed(1) + ' km';
       let badge = '';
+
       if (r.is_indoor) {
         badge = '<span class="muted" style="padding:3px 8px;">🏠 Rollen</span>';
-      } else if (r.is_wet) {
-        badge = '<button onclick="toggleWet(\'' + r.garmin_activity_id + '\', false)" style="width:auto; padding:3px 8px; font-size:0.75rem; background:#0284c7; color:white;">🌧️ Nat</button>';
       } else {
-        badge = '<button onclick="toggleWet(\'' + r.garmin_activity_id + '\', true)" style="width:auto; padding:3px 8px; font-size:0.75rem; background:#334155; color:#cbd5e1;">☀️ Droog</button>';
+        const cond = r.weather_condition || 'dry';
+        const isManual = Boolean(r.is_weather_manual);
+        const manualIcon = isManual ? ' ✏️' : '';
+        const manualClass = isManual ? ' weather-manual' : '';
+        const titleAttr = isManual ? ' title="Handmatig aangepast (klik om te wijzigen)"' : ' title="Automatisch via weerdata (klik om aan te passen)"';
+
+        if (cond === 'very_wet') {
+          badge = '<button onclick="cycleWeather(\'' + r.garmin_activity_id + '\', \'dry\')" class="weather-btn weather-very-wet' + manualClass + '"' + titleAttr + '>⛈️ Erg nat' + manualIcon + '</button>';
+        } else if (cond === 'wet') {
+          badge = '<button onclick="cycleWeather(\'' + r.garmin_activity_id + '\', \'very_wet\')" class="weather-btn weather-wet' + manualClass + '"' + titleAttr + '>🌦️ Nat' + manualIcon + '</button>';
+        } else {
+          badge = '<button onclick="cycleWeather(\'' + r.garmin_activity_id + '\', \'wet\')" class="weather-btn weather-dry' + manualClass + '"' + titleAttr + '>☀️ Droog' + manualIcon + '</button>';
+        }
       }
+
       ridesHtml += '<li style="align-items:center; padding:6px 0;">' +
         '<span><strong>' + dStr + '</strong> · ' + bName + ' <span class="muted">(' + kmStr + ')</span></span>' +
         badge + '</li>';
@@ -289,16 +308,18 @@
     document.getElementById('rides-container').innerHTML = ridesHtml;
   }
 
-  async function toggleWet(garminActId, makeWet) {
-    await window.db.from('rides').update({ is_wet: makeWet }).eq('garmin_activity_id', garminActId);
+  async function cycleWeather(garminActId, nextCondition) {
+    await window.db
+      .from('rides')
+      .update({ weather_condition: nextCondition, is_weather_manual: true })
+      .eq('garmin_activity_id', garminActId);
     loadData();
   }
 
-    async function markDone(taskId, taskName) {
+  async function markDone(taskId, taskName) {
     if (!confirm('Bevestig dat "' + taskName + '" nu is uitgevoerd?')) return;
     await window.db.from('maintenance_logs').insert([{ task_id: taskId }]);
 
-    // Als het om ketting waxen gaat, tel +1 op bij het waxtoestel
     if (taskName.toLowerCase().includes('wax')) {
       const { data } = await window.db.from('counters').select('count').eq('id', 'waxpot').single();
       if (data) {
@@ -314,7 +335,6 @@
     loadData();
   }
 
-
   async function addTask() {
     const bike_id = document.getElementById('new-bike').value;
     const task_name = document.getElementById('new-name').value;
@@ -328,10 +348,13 @@
     document.getElementById('new-km').value = '';
     loadData();
   }
+
   window.login = login;
   window.logout = logout;
   window.triggerGarminSync = triggerGarminSync;
+  window.cycleWeather = cycleWeather;
   window.markDone = markDone;
+  window.resetWaxpot = resetWaxpot;
   window.addTask = addTask;
 </script>
 </body>
