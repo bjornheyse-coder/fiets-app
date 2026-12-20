@@ -207,21 +207,33 @@
 
         let weightedKm = 0;
         let totalSeconds = 0;
+        const taskLower = task.task_name.toLowerCase();
+        const isWaxTask = taskLower.includes('wax');
+        const useWeatherMult = isWaxTask || taskLower.includes('was');
+        let forceFullWax = false;
+
         relevantRides.forEach(r => {
           let mult = 1.0;
           const cond = r.weather_condition || 'dry';
           if (r.is_indoor) {
             mult = Number(task.indoor_multiplier || 1.0);
-          } else if (cond === 'very_wet') {
-            mult = Number(task.very_wet_multiplier || 2.0);
-          } else if (cond === 'wet') {
-            mult = Number(task.wet_multiplier || 1.0);
+          } else if (useWeatherMult) {
+            if (cond === 'very_wet') {
+              mult = Number(task.very_wet_multiplier || 2.0);
+              if (isWaxTask) forceFullWax = true;
+            } else if (cond === 'wet') {
+              mult = Number(task.wet_multiplier || 1.0);
+            }
           }
           weightedKm += Number(r.distance_km) * mult;
           totalSeconds += Number(r.duration_seconds);
         });
+
         const hours = (totalSeconds / 3600).toFixed(1);
         const target = Number(task.target_km) || 300;
+        if (forceFullWax && weightedKm < target) {
+          weightedKm = target;
+        }
         const pct = Math.min(100, Math.round((weightedKm / target) * 100));
 
         let barColor = "#10b981";
